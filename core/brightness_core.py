@@ -76,6 +76,33 @@ class BrightnessAnalyzer:
                     return int(f.read().strip())
             return 50
     
+    def _broadcast_to_slider(self, brightness_percent):
+        """Broadcast brightness to desktop environment slider via logind."""
+        try:
+            brightness_percent = max(0, min(100, int(brightness_percent)))
+
+            result = subprocess.run(
+                ['brightnessctl', '-m', 'info'],
+                capture_output=True, text=True, check=True
+            )
+            # Format: device,class,current,max,percentage
+            parts = result.stdout.strip().split('\n')[0].split(',')
+            device = parts[0]
+            subsystem = parts[1]
+            max_brightness = int(parts[3])
+
+            raw_value = int(max_brightness * brightness_percent / 100)
+
+            subprocess.run([
+                'busctl', 'call', 'org.freedesktop.login1',
+                '/org/freedesktop/login1/session/auto',
+                'org.freedesktop.login1.Session',
+                'SetBrightness', 'ssu',
+                subsystem, device, str(raw_value)
+            ], capture_output=True, check=True)
+        except Exception:
+            pass
+
     def setBrightness(self, target_brightness, step_size=2, delay=0.05):
         if target_brightness < 0 or target_brightness > 100:
             raise ValueError("Brightness must be between 0 and 100")
@@ -85,6 +112,7 @@ class BrightnessAnalyzer:
         if abs(target_brightness - current) <= step_size:
             try:
                 subprocess.run(['brightnessctl', 'set', f'{target_brightness}%'], check=True)
+                self._broadcast_to_slider(target_brightness)
                 with open(bright_file, 'w') as f:
                     f.write(str(target_brightness))
             except subprocess.CalledProcessError as e:
@@ -104,6 +132,7 @@ class BrightnessAnalyzer:
         
         try:
             subprocess.run(['brightnessctl', 'set', f'{target_brightness}%'], check=True)
+            self._broadcast_to_slider(target_brightness)
             with open(bright_file, 'w') as f:
                 f.write(str(target_brightness))
         except subprocess.CalledProcessError as e:
